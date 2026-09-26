@@ -7,11 +7,13 @@ import inject
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from cozy.control.artwork_cache import ArtworkCache
+from cozy.media.player import Player
 from cozy.model.book import Book
 from cozy.model.chapter import Chapter
 from cozy.report import reporter
 from cozy.ui.chapter_element import ChapterElement
 from cozy.ui.toaster import ToastNotifier
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.book_detail_view_model import BookDetailViewModel
 
 log = logging.getLogger(__name__)
@@ -50,6 +52,21 @@ class BookDetailView(Adw.NavigationPage):
 
     book_progress_bar: Gtk.ProgressBar = Gtk.Template.Child()
 
+    download_box: Gtk.Box = Gtk.Template.Child()
+    download_progress_bar: Gtk.ProgressBar = Gtk.Template.Child()
+    download_progress_label: Gtk.Label = Gtk.Template.Child()
+
+    content_switcher: Gtk.StackSwitcher = Gtk.Template.Child()
+    content_stack: Gtk.Stack = Gtk.Template.Child()
+    details_list: Gtk.ListBox = Gtk.Template.Child()
+    status_row: Adw.ActionRow = Gtk.Template.Child()
+    series_row: Adw.ActionRow = Gtk.Template.Child()
+    publisher_row: Adw.ActionRow = Gtk.Template.Child()
+    published_year_row: Adw.ActionRow = Gtk.Template.Child()
+    language_row: Adw.ActionRow = Gtk.Template.Child()
+    asin_row: Adw.ActionRow = Gtk.Template.Child()
+    description_label: Gtk.Label = Gtk.Template.Child()
+
     album_art: Gtk.Picture = Gtk.Template.Child()
     album_art_container: Gtk.Stack = Gtk.Template.Child()
     fallback_icon: Gtk.Image = Gtk.Template.Child()
@@ -64,10 +81,13 @@ class BookDetailView(Adw.NavigationPage):
     book_title = GObject.Property(type=str)
 
     _view_model: BookDetailViewModel = inject.attr(BookDetailViewModel)
+    _player: Player = inject.attr(Player)
+    _abs_view_model: AbsViewModel = inject.attr(AbsViewModel)
     _artwork_cache: ArtworkCache = inject.attr(ArtworkCache)
     _toaster: ToastNotifier = inject.attr(ToastNotifier)
 
     _current_selected_chapter: ChapterElement | None = None
+    _download_toast_shown: bool = False
 
     def __init__(self):
         super().__init__()
@@ -78,6 +98,7 @@ class BookDetailView(Adw.NavigationPage):
 
         self._chapter_listboxes: list[ChaptersListBox] = []
         self._chapter_elements: list[ChapterElement] = []
+        self._extra_metadata_rows: list[Adw.ActionRow] = []
 
         self._connect_view_model()
         self._connect_widgets()
@@ -95,7 +116,9 @@ class BookDetailView(Adw.NavigationPage):
         self._view_model.bind_to("book", self._on_book_changed)
         self._view_model.bind_to("playing", self._on_play_changed)
         self._view_model.bind_to("is_book_available", self._on_book_available_changed)
-        self._view_model.bind_to("downloaded", self._set_book_download_status)
+        self._view_model.bind_to("downloaded", self._on_downloaded_changed)
+        self._view_model.bind_to("download_progress", self._on_download_progress_changed)
+        self._view_model.add_listener(self._on_view_model_event)
         self._view_model.bind_to("current_chapter", self._on_current_chapter_changed)
         self._view_model.bind_to("length", self._on_length_changed)
         self._view_model.bind_to("progress", self._on_progress_changed)
@@ -125,6 +148,7 @@ class BookDetailView(Adw.NavigationPage):
         self._display_chapters(book)
 
         self._current_selected_chapter = None
+        self._download_toast_shown = False
 
         self.total_label.set_text(_("Loading…"))
         self.unavailable_banner.set_revealed(False)
@@ -135,9 +159,62 @@ class BookDetailView(Adw.NavigationPage):
         self._set_cover_image(book)
         self._on_progress_changed()
         self._display_external_section()
+        self._display_details(book)
         self._setup_menu(book)
+        self._reset_content_tabs(book)
+
+    def _reset_content_tabs(self, book: Book):
+        self.content_stack.set_visible_child_name("details" if book.has_details else "chapters")
+
+    def _display_details(self, book: Book):
+        self.content_switcher.set_visible(book.has_details)
+
+        if not book.has_details:
+            return
+
+        self.status_row.set_subtitle(book.status_text)
+        self.status_row.set_visible(True)
+
+        rows = (
+            (self.series_row, book.series_text),
+            (self.publisher_row, book.publisher),
+            (self.published_year_row, str(book.published_year or "")),
+            (self.language_row, book.language),
+            (self.asin_row, book.asin),
+        )
+
+        for row, value in rows:
+            row.set_subtitle(value)
+            row.set_visible(bool(value))
+
+        self._display_extra_metadata(book)
+        self.details_list.set_visible(True)
+        self.description_label.set_label(book.description)
+        self.description_label.set_visible(bool(book.description))
+
+    def _display_extra_metadata(self, book: Book):
+        for row in self._extra_metadata_rows:
+            self.details_list.remove(row)
+
+        self._extra_metadata_rows = []
+        last_row = self.asin_row
+
+        for label, value in book.extra_metadata:
+            row = Adw.ActionRow(title=label, subtitle=value)
+            self.details_list.append(row)
+            self._extra_metadata_rows.append(row)
+            last_row = row
+
+        if self._extra_metadata_rows:
+            self.details_list.remove(last_row)
+            self.details_list.append(last_row)
 
     def _setup_menu(self, book):
+        self.menu_section.remove_all()
+
+        if self._view_model.is_book_remote:
+            return
+
         open_in_files_item = Gio.MenuItem.new(_("Open in Files"))
         remove_item = Gio.MenuItem.new(_("Remove from Library"))
 
@@ -201,7 +278,7 @@ class BookDetailView(Adw.NavigationPage):
     def _on_chapters_displayed(self):
         self.total_label.set_text(self._view_model.total_text)
         self.total_label.set_visible(True)
-        self._set_book_download_status()
+        self._on_download_progress_changed()
 
         self._on_current_chapter_changed()
         self._on_play_changed()
@@ -273,7 +350,7 @@ class BookDetailView(Adw.NavigationPage):
         self._chapters_event.set()
 
     def _display_external_section(self):
-        external = self._view_model.is_book_external
+        external = self._view_model.is_book_external or self._view_model.is_book_remote
         self.available_offline_action.set_enabled(external)
 
         if external:
@@ -302,21 +379,41 @@ class BookDetailView(Adw.NavigationPage):
         if self._chapters_thread:
             self._chapters_thread.join(timeout=0.2)
 
-    def _set_book_download_status(self):
-        if not self._view_model.is_book_external:
+    def _on_view_model_event(self, event: str, message) -> None:
+        if event == "insufficient-space" and isinstance(message, str):
+            self._toaster.show(message)
+
+    def _on_downloaded_changed(self):
+        book = self._view_model.book
+
+        if self._download_toast_shown or not book or not book.offline or not book.downloaded:
             return
 
-        # TODO: show this only after download
-        # if self._view_model.book.downloaded:
-        #     self._toaster.show(_("{book_title} is now available offline").format(book_title=self._view_model.book.name))
+        self._download_toast_shown = True
+        self._toaster.show(_("{book_title} is now available offline").format(book_title=book.name))
+
+    def _on_download_progress_changed(self):
+        progress = self._view_model.download_progress
+
+        if progress is None:
+            self.download_box.set_visible(False)
+            return
+
+        self.download_progress_bar.set_fraction(progress)
+        self.download_progress_label.set_text(self._view_model.download_progress_text)
+        self.download_box.set_visible(True)
 
     def _download_switch_changed(self, action, value):
         action.set_state(value)
+        self._download_toast_shown = False
         self._view_model.download_book(value.get_boolean())
-        self._set_book_download_status()
 
     def _play_chapter_clicked(self, _, chapter: Chapter):
         self._view_model.play_chapter(chapter)
 
     def _play_book_clicked(self, _):
-        self._view_model.play_book()
+        if self._player.playing:
+            self._view_model.play_book()
+            return
+
+        self._abs_view_model.sync_progress_then(self._view_model.play_book)

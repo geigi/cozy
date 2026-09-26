@@ -14,6 +14,8 @@ from cozy.model.book import Book
 from cozy.model.chapter import Chapter
 from cozy.model.library import Library
 from cozy.report import reporter
+from cozy.server.abs_progress import push_book_progress
+from cozy.server.playback import is_remote_file, resolve_playback_uri
 from cozy.settings import ApplicationSettings
 from cozy.tools import IntervalTimer
 from cozy.ui.file_not_found_dialog import FileNotFoundDialog
@@ -32,6 +34,7 @@ class GstPlayer(EventSender):
         self._playback_speed_timer_running: bool = False
         self._volume: float = 1.0
         self._fade_timeout: int | None = None
+        self._resume_state: Gst.State = Gst.State.PAUSED
 
         self._setup_pipeline()
         self._setup_fadeout_control()
@@ -150,6 +153,10 @@ class GstPlayer(EventSender):
             return Gst.State.READY
 
     @property
+    def resume_state(self) -> Gst.State:
+        return self._resume_state
+
+    @property
     def volume(self) -> float:
         return self._player.get_property("volume")
 
@@ -160,18 +167,24 @@ class GstPlayer(EventSender):
         self._player.set_property("mute", False)
 
     def load_file(self, path: str):
-        if not Path(path).exists():
-            raise FileNotFoundError()
+        if is_remote_file(path):
+            uri = resolve_playback_uri(path)
+        else:
+            if not Path(path).exists():
+                raise FileNotFoundError()
+            uri = "file://" + quote(path)
 
+        self._resume_state = Gst.State.PAUSED
         self._player.set_state(Gst.State.NULL)
         self._playback_speed = 1.0
-        self._player.set_property("uri", "file://" + quote(path))
+        self._player.set_property("uri", uri)
         self._player.set_state(Gst.State.PAUSED)
 
     def play(self):
         if not self._is_player_loaded() or self.state == Gst.State.PLAYING:
             return
 
+        self._resume_state = Gst.State.PLAYING
         success = self._player.set_state(Gst.State.PLAYING)
 
         if success == Gst.StateChangeReturn.FAILURE:
@@ -184,6 +197,7 @@ class GstPlayer(EventSender):
         if not self._is_player_loaded():
             return
 
+        self._resume_state = Gst.State.PAUSED
         success = self._player.set_state(Gst.State.PAUSED)
 
         if success == Gst.StateChangeReturn.FAILURE:
@@ -196,6 +210,7 @@ class GstPlayer(EventSender):
         if not self._is_player_loaded():
             return
 
+        self._resume_state = Gst.State.PAUSED
         self._player.set_state(Gst.State.NULL)
         self._playback_speed = 1.0
 
@@ -288,11 +303,11 @@ class GstPlayer(EventSender):
     def _on_gst_message(self, _, message: Gst.Message):
         t = message.type
         if t == Gst.MessageType.BUFFERING:
-            if message.percentage < 100:
+            if message.parse_buffering() < 100:
                 self._player.set_state(Gst.State.PAUSED)
                 log.info("Buffering…")
             else:
-                self._player.set_state(Gst.State.PLAYING)
+                self._player.set_state(self._resume_state)
                 log.info("Buffering finished.")
         elif t == Gst.MessageType.EOS:
             self.emit_event("file-finished")
@@ -349,6 +364,7 @@ class Player(EventSender):
 
         self._book: Optional[Book] = None
         self._play_next_chapter: bool = True
+        self._last_abs_progress_push: float = 0
 
         self.add_listener(PowerManager()._on_player_changed)
         self._importer.add_listener(self._on_importer_event)
@@ -364,8 +380,23 @@ class Player(EventSender):
         last_book = self._library.last_played_book
 
         if last_book:
-            self._continue_book(last_book)
-            self._rewind_feature()
+            self._continue_book(last_book, persist_position=False)
+            self._rewind_feature(persist_position=False)
+
+    def refresh_book_position(self) -> None:
+        book = self._book
+
+        if book is None or self._gst_player.state == Gst.State.PLAYING:
+            return
+
+        old_position = book.position
+        book.refresh_from_db()
+
+        if book.position == old_position:
+            return
+
+        log.info("The playback position of the current book has changed")
+        self._load_chapter(book.current_chapter, persist_position=False)
 
     @property
     def loaded_book(self) -> Optional[Book]:
@@ -494,15 +525,15 @@ class Player(EventSender):
         self._book = book
         self._book.last_played = int(time.time())
 
-    def _continue_book(self, book: Book):
+    def _continue_book(self, book: Book, persist_position: bool = True):
         if self._book == book:
             log.info("Not loading new book because it's unchanged.")
             return
 
         self._load_book(book)
-        self._load_chapter(book.current_chapter)
+        self._load_chapter(book.current_chapter, persist_position=persist_position)
 
-    def _load_chapter(self, chapter: Chapter):
+    def _load_chapter(self, chapter: Chapter, persist_position: bool = True):
         file_changed = False
 
         if not self._book:
@@ -513,7 +544,9 @@ class Player(EventSender):
         self._library.last_played_book = self._book
         media_file_path = self._get_playback_path(chapter)
 
-        if self._gst_player.loaded_file_path == media_file_path:
+        if self._gst_player.loaded_file_path and self._same_file(
+            self._gst_player.loaded_file_path, media_file_path
+        ):
             log.info("Not loading a new file because the new chapter is within the old file.")
         else:
             log.info("Loading new file for chapter.")
@@ -529,8 +562,13 @@ class Player(EventSender):
             self._gst_player.position = chapter.position
 
         if file_changed or self._book.position != chapter.id:
-            self._book.position = chapter.id
+            if persist_position:
+                self._book.position = chapter.id
             self.emit_event_main_thread("chapter-changed", self._book)
+
+    @staticmethod
+    def _same_file(loaded_path: str, requested_path: str) -> bool:
+        return loaded_path.split("?", 1)[0] == requested_path.split("?", 1)[0]
 
     def _get_playback_path(self, chapter: Chapter):
         if self._book.offline and self._book.downloaded:
@@ -541,7 +579,7 @@ class Player(EventSender):
 
         return chapter.file
 
-    def _rewind_in_book(self):
+    def _rewind_in_book(self, persist_position: bool = True):
         if not self._book:
             log.error("Rewind in book not possible because no book is loaded.")
             reporter.error("player", "Rewind in book not possible because no book is loaded.")
@@ -556,7 +594,7 @@ class Player(EventSender):
             self._gst_player.position = current_position - rewind_nanoseconds
         elif chapter_number > 0:
             previous_chapter = self._book.chapters[chapter_number - 1]
-            self._load_chapter(previous_chapter)
+            self._load_chapter(previous_chapter, persist_position=persist_position)
             self._gst_player.position = previous_chapter.end_position + (
                 current_position_relative - rewind_nanoseconds
             )
@@ -586,9 +624,9 @@ class Player(EventSender):
         else:
             self._next_chapter()
 
-    def _rewind_feature(self):
+    def _rewind_feature(self, persist_position: bool = True):
         if self._app_settings.replay:
-            self._rewind_in_book()
+            self._rewind_in_book(persist_position=persist_position)
             self._emit_tick()
 
     def _next_chapter(self):
@@ -610,6 +648,24 @@ class Player(EventSender):
             chapter = self._book.chapters[index_current_chapter + 1]
             chapter.position = chapter.start_position
             self.play_pause_chapter(self._book, chapter)
+
+    def _advance_chapter_without_playback(self):
+        if not self._book:
+            log.info("Cannot advance chapter because no book reference is stored.")
+            return
+
+        index_current_chapter = self._book.chapters.index(self._book.current_chapter)
+        self._book.current_chapter.position = self._book.current_chapter.start_position
+
+        if len(self._book.chapters) <= index_current_chapter + 1:
+            log.info("Reached the end of the book while paused, stopping playback.")
+            self._stop_playback()
+            self.emit_event_main_thread("fadeout-finished")
+            return
+
+        chapter = self._book.chapters[index_current_chapter + 1]
+        chapter.position = chapter.start_position
+        self._load_chapter(chapter)
 
     def _previous_chapter(self):
         if not self._book:
@@ -640,19 +696,21 @@ class Player(EventSender):
             log.info("Reloading current book")
             last_book = self._library.last_played_book
             if last_book:
-                self._continue_book(last_book)
+                self._continue_book(last_book, persist_position=False)
                 # we need to tell everybody the new book object
                 # it represents the same book but after a scan the old objects do get destroyed
                 self.emit_event_main_thread("chapter-changed", self._book)
 
     def _on_gst_player_event(self, event: str, message):
         if event == "file-finished":
-            if self._play_next_chapter:
-                self._next_chapter()
-            else:
+            if not self._play_next_chapter:
                 self._stop_playback()
                 self.emit_event_main_thread("fadeout-finished")
                 self._play_next_chapter = True
+            elif self._gst_player.resume_state == Gst.State.PLAYING:
+                self._next_chapter()
+            else:
+                self._advance_chapter_without_playback()
         elif event == "resource-not-found":
             self._handle_file_not_found()
         elif event == "state" and message == Gst.State.PLAYING:
@@ -661,6 +719,7 @@ class Player(EventSender):
             self.emit_event_main_thread("play", self._book)
         elif event == "state" and message == Gst.State.PAUSED:
             self._stop_tick_thread()
+            push_book_progress(self._book)
             self.emit_event_main_thread("pause")
         elif event == "state" and message == Gst.State.READY:
             self._stop_playback()
@@ -683,6 +742,7 @@ class Player(EventSender):
 
     def _stop_playback(self):
         self._stop_tick_thread()
+        push_book_progress(self._book)
         self._book = None
         self.emit_event_main_thread("pause")
         self.emit_event_main_thread("stop")
@@ -690,6 +750,7 @@ class Player(EventSender):
     def _finish_book(self):
         if self._book:
             self._book.position = -1
+            push_book_progress(self._book)
             self._library.last_played_book = None
 
         self.emit_event_main_thread("book-finished", self._book)
@@ -720,6 +781,11 @@ class Player(EventSender):
             self.emit_event_main_thread("position", position_for_ui)
         except Exception as e:
             log.warning("Could not emit position event: %s", e)
+
+        now = time.monotonic()
+        if now - self._last_abs_progress_push >= 15:
+            self._last_abs_progress_push = now
+            push_book_progress(self._book)
 
     def _should_jump_to_chapter_position(self, position: int) -> bool:
         """

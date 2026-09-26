@@ -8,6 +8,7 @@ from cozy.db.book import Book
 from cozy.ui.widgets.playback_speed_popover import PlaybackSpeedPopover
 from cozy.ui.widgets.seek_bar import SeekBar
 from cozy.ui.widgets.sleep_timer import SleepTimer
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.playback_control_view_model import PlaybackControlViewModel
 from cozy.view_model.playback_speed_view_model import PlaybackSpeedViewModel
 
@@ -60,6 +61,7 @@ class MediaController(Adw.BreakpointBin):
 
         self._playback_control_view_model = inject.instance(PlaybackControlViewModel)
         self._playback_speed_view_model = inject.instance(PlaybackSpeedViewModel)
+        self._abs_view_model = inject.instance(AbsViewModel)
         self._artwork_cache: ArtworkCache = inject.instance(ArtworkCache)
         self._connect_view_model()
         self._connect_widgets()
@@ -184,7 +186,11 @@ class MediaController(Adw.BreakpointBin):
         self._playback_control_view_model.previous_chapter()
 
     def _play_clicked(self, *_):
-        self._playback_control_view_model.play_pause()
+        if self._playback_control_view_model.playing:
+            self._playback_control_view_model.play_pause()
+            return
+
+        self._abs_view_model.sync_progress_then(self._playback_control_view_model.play_pause)
 
     def _rewind_clicked(self, *_):
         self._playback_control_view_model.rewind()

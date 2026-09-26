@@ -15,6 +15,7 @@ from cozy.media.importer import Importer, ScanStatus
 from cozy.media.player import Player
 from cozy.model.library import Library
 from cozy.model.settings import Settings as SettingsModel
+from cozy.server.abs_progress import push_book_progress
 from cozy.settings import ApplicationSettings
 from cozy.ui.about_window import AboutWindow
 from cozy.ui.book_detail_view import BookDetailView
@@ -22,6 +23,7 @@ from cozy.ui.library_view import LibraryView
 from cozy.ui.preferences_window import PreferencesWindow
 from cozy.ui.widgets.storages import ask_storage_location
 from cozy.ui.widgets.welcome_dialog import WelcomeDialog
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.library_view_model import LibraryViewModel
 from cozy.view_model.playback_control_view_model import PlaybackControlViewModel
 from cozy.view_model.playback_speed_view_model import PlaybackSpeedViewModel
@@ -43,6 +45,7 @@ class CozyUI(EventSender, metaclass=Singleton):
     _storages_view_model: StoragesViewModel = inject.attr(StoragesViewModel)
     _playback_control_view_model: PlaybackControlViewModel = inject.attr(PlaybackControlViewModel)
     _playback_speed_view_model: PlaybackSpeedViewModel = inject.attr(PlaybackSpeedViewModel)
+    _abs_view_model: AbsViewModel = inject.attr(AbsViewModel)
 
     _library_view: LibraryView
 
@@ -62,6 +65,7 @@ class CozyUI(EventSender, metaclass=Singleton):
 
         self.auto_import()
         self.check_for_tracks()
+        GLib.idle_add(self._abs_view_model.sync_progress)
 
     def startup(self):
         self.window_builder = Gtk.Builder.new_from_resource(
@@ -322,6 +326,7 @@ class CozyUI(EventSender, metaclass=Singleton):
         Close and dispose everything that needs to be when window is closed.
         """
         log.info("Releasing resources.")
+        push_book_progress(self._player.loaded_book, background=False)
         self.fs_monitor.close()
         self._save_window_size()
         self._player.destroy()
