@@ -383,6 +383,21 @@ class Player(EventSender):
             self._continue_book(last_book, persist_position=False)
             self._rewind_feature(persist_position=False)
 
+    def refresh_book_position(self) -> None:
+        book = self._book
+
+        if book is None or self._gst_player.state == Gst.State.PLAYING:
+            return
+
+        old_position = book.position
+        book.refresh_from_db()
+
+        if book.position == old_position:
+            return
+
+        log.info("The playback position of the current book has changed")
+        self._load_chapter(book.current_chapter, persist_position=False)
+
     @property
     def loaded_book(self) -> Optional[Book]:
         return self._book

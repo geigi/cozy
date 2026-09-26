@@ -405,3 +405,58 @@ def test_playing_finished_book_keeps_finished_state(peewee_database):
 
     player._gst_player.play.assert_called()
     assert book.position == -1
+
+
+def test_refresh_book_position_seeks_to_the_synced_chapter(peewee_database):
+    from gi.repository import Gst
+
+    from cozy.db.book import Book as BookDB
+    from cozy.media.player import Player
+
+    with patch("cozy.media.player.Player._load_last_book"):
+        player = Player()
+
+    library = inject.instance(Library)
+    book = library.books[1]
+    book.position = book.chapters[0].id
+    player._book = book
+    player._gst_player.state = Gst.State.PAUSED
+
+    BookDB.update(position=book.chapters[2].id).where(BookDB.id == book.id).execute()
+
+    player.refresh_book_position()
+
+    assert book.position == book.chapters[2].id
+    assert book.current_chapter == book.chapters[2]
+
+
+def test_refresh_book_position_keeps_playing_position(peewee_database):
+    from gi.repository import Gst
+
+    from cozy.db.book import Book as BookDB
+    from cozy.media.player import Player
+
+    with patch("cozy.media.player.Player._load_last_book"):
+        player = Player()
+
+    library = inject.instance(Library)
+    book = library.books[1]
+    book.position = book.chapters[0].id
+    player._book = book
+    player._gst_player.state = Gst.State.PLAYING
+
+    BookDB.update(position=book.chapters[3].id).where(BookDB.id == book.id).execute()
+
+    player.refresh_book_position()
+
+    assert book.position == book.chapters[0].id
+    assert book.current_chapter == book.chapters[0]
+
+
+def test_refresh_book_position_does_nothing_without_a_book(peewee_database):
+    from cozy.media.player import Player
+
+    with patch("cozy.media.player.Player._load_last_book"):
+        player = Player()
+
+    player.refresh_book_position()

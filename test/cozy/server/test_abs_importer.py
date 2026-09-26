@@ -104,10 +104,7 @@ def test_sync_applies_progress_from_server(server):
     progressed_item = {
         **ITEM,
         "updatedAt": 500,
-        "media": {
-            **ITEM["media"],
-            "progress": {"currentTime": 250, "duration": 1200},
-        },
+        "media": {**ITEM["media"], "progress": {"currentTime": 250, "duration": 1200}},
     }
     client = FakeClient([progressed_item], details={"li_1": progressed_item})
 
@@ -123,10 +120,7 @@ def test_sync_marks_book_finished_when_progress_at_end(server):
     finished_item = {
         **ITEM,
         "updatedAt": 600,
-        "media": {
-            **ITEM["media"],
-            "progress": {"currentTime": 1200, "duration": 1200},
-        },
+        "media": {**ITEM["media"], "progress": {"currentTime": 1200, "duration": 1200}},
     }
     client = FakeClient([finished_item], details={"li_1": finished_item})
 
@@ -247,9 +241,7 @@ def test_sync_imports_tracks_field_with_per_track_chapters(server):
                     "title": "01.mp3",
                     "contentUrl": "/s/item/li_3/01.mp3",
                     "metadata": {"filename": "01.mp3"},
-                    "chapters": [
-                        {"title": "Track Chapter", "start": 0, "end": 600},
-                    ],
+                    "chapters": [{"title": "Track Chapter", "start": 0, "end": 600}],
                 }
             ],
         },
@@ -273,8 +265,11 @@ def _changed_tracks_item(extra_track: bool):
             {
                 **track,
                 "chapters": [
-                    {"title": track["title"], "start": track["startOffset"],
-                     "end": track["startOffset"] + track["duration"]}
+                    {
+                        "title": track["title"],
+                        "start": track["startOffset"],
+                        "end": track["startOffset"] + track["duration"],
+                    }
                 ],
             }
         )
@@ -295,11 +290,7 @@ def _changed_tracks_item(extra_track: bool):
     return {
         **ITEM,
         "updatedAt": 500,
-        "media": {
-            **ITEM["media"],
-            "chapters": [],
-            "audioTracks": tracks,
-        },
+        "media": {**ITEM["media"], "chapters": [], "audioTracks": tracks},
     }
 
 
@@ -342,18 +333,15 @@ def test_sync_reports_removed_cached_files(server):
     client.details["li_1"] = {
         **ITEM,
         "updatedAt": 500,
-        "media": {
-            **ITEM["media"],
-            "audioTracks": [ITEM["media"]["audioTracks"][0]],
-        },
+        "media": {**ITEM["media"], "audioTracks": [ITEM["media"]["audioTracks"][0]]},
     }
 
     result = AbsImporter(client, server).sync()
 
     assert result.removed_cached_files == ["cached-2"]
-    assert not OfflineCacheModel.select().where(
-        OfflineCacheModel.cached_file == "cached-2"
-    ).exists()
+    assert (
+        not OfflineCacheModel.select().where(OfflineCacheModel.cached_file == "cached-2").exists()
+    )
     assert not File.select().where(File.path == BASE_URL + "/s/item/li_1/02-book.mp3").exists()
 
 
@@ -526,10 +514,7 @@ def test_sync_uses_first_series_of_multiple_entries(server):
             **ITEM["media"],
             "metadata": {
                 **ITEM["media"]["metadata"],
-                "series": [
-                    {"name": "Alpha", "sequence": "1"},
-                    {"name": "Beta", "sequence": "2"},
-                ],
+                "series": [{"name": "Alpha", "sequence": "1"}, {"name": "Beta", "sequence": "2"}],
             },
         },
     }
@@ -590,10 +575,7 @@ def test_sync_does_not_backfill_when_metadata_is_present(server):
 
     detailed_item = {
         **ITEM,
-        "media": {
-            **ITEM["media"],
-            "metadata": {**ITEM["media"]["metadata"], "series": "Alpha"},
-        },
+        "media": {**ITEM["media"], "metadata": {**ITEM["media"]["metadata"], "series": "Alpha"}},
     }
     client.items = [detailed_item]
     client.details["li_1"] = detailed_item
@@ -614,10 +596,7 @@ def test_sync_reads_series_from_media(server):
         **ITEM,
         "id": "li_media_series",
         "updatedAt": 1400,
-        "media": {
-            **ITEM["media"],
-            "series": [{"name": "Die Zwerge", "sequence": "2"}],
-        },
+        "media": {**ITEM["media"], "series": [{"name": "Die Zwerge", "sequence": "2"}]},
     }
     client = FakeClient([series_item], details={"li_media_series": series_item})
 
@@ -636,11 +615,7 @@ def test_sync_prefers_media_series_over_metadata_series(server):
         "media": {
             **ITEM["media"],
             "series": [{"name": "Aus Media", "sequence": "1"}],
-            "metadata": {
-                **ITEM["media"]["metadata"],
-                "series": "Aus Metadaten",
-                "seriesPart": "9",
-            },
+            "metadata": {**ITEM["media"]["metadata"], "series": "Aus Metadaten", "seriesPart": "9"},
         },
     }
     client = FakeClient([series_item], details={"li_both": series_item})
@@ -697,10 +672,7 @@ def test_sync_keeps_parts_of_all_series(server):
         "updatedAt": 1800,
         "media": {
             **ITEM["media"],
-            "metadata": {
-                **ITEM["media"]["metadata"],
-                "seriesName": "Scheibenwelt #4, Tod #1",
-            },
+            "metadata": {**ITEM["media"]["metadata"], "seriesName": "Scheibenwelt #4, Tod #1"},
         },
     }
     client = FakeClient([series_item], details={"li_multi_parts": series_item})
@@ -755,10 +727,7 @@ def test_sync_resets_position_when_files_changed_without_progress(server):
     shorter_item = {
         **ITEM,
         "updatedAt": 2100,
-        "media": {
-            **ITEM["media"],
-            "audioTracks": [ITEM["media"]["audioTracks"][0]],
-        },
+        "media": {**ITEM["media"], "audioTracks": [ITEM["media"]["audioTracks"][0]]},
     }
     client.items = [shorter_item]
     client.details["li_1"] = shorter_item
@@ -823,9 +792,7 @@ class ProgressClient(FakeClient):
 
 def test_sync_applies_progress_from_bulk_endpoint(server):
     client = ProgressClient(
-        [ITEM],
-        details={"li_1": ITEM},
-        progress={"li_1": {"currentTime": 300, "duration": 1200}},
+        [ITEM], details={"li_1": ITEM}, progress={"li_1": {"currentTime": 300, "duration": 1200}}
     )
 
     AbsImporter(client, server).sync()
@@ -838,9 +805,7 @@ def test_sync_applies_progress_from_bulk_endpoint(server):
 
 def test_sync_marks_book_finished_from_bulk_endpoint(server):
     client = ProgressClient(
-        [ITEM],
-        details={"li_1": ITEM},
-        progress={"li_1": {"currentTime": 1200, "duration": 1200}},
+        [ITEM], details={"li_1": ITEM}, progress={"li_1": {"currentTime": 1200, "duration": 1200}}
     )
 
     AbsImporter(client, server).sync()
@@ -878,11 +843,130 @@ def test_sync_marks_book_finished_without_progress_map(server):
     AbsImporter(client, server).sync()
 
     finished_client = ProgressClient(
-        [ITEM],
-        details={"li_1": ITEM},
-        progress={"li_1": {"isFinished": True}},
+        [ITEM], details={"li_1": ITEM}, progress={"li_1": {"isFinished": True}}
     )
 
     AbsImporter(finished_client, server).sync()
 
     assert AudiobookshelfBook.get().book.position == -1
+
+
+class SyncProgressClient(ProgressClient):
+    def __init__(self, items, progress=None, **kwargs):
+        super().__init__(items, progress=progress, **kwargs)
+        self.progress_kwargs = None
+
+    def get_progress(self, **kwargs):
+        self.progress_kwargs = kwargs
+        return self.progress
+
+
+def _tracks_of(book):
+    return list(Track.select().where(Track.book == book).order_by(Track.disk, Track.number))
+
+
+def test_sync_progress_moves_position_forward(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    client = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 900, "duration": 1200}})
+    updated = AbsImporter(client, server).sync_progress()
+
+    book = AudiobookshelfBook.get().book
+    tracks = _tracks_of(book)
+
+    assert updated == [book.id]
+    assert book.position == tracks[1].id
+    assert tracks[1].position == 300 * 1_000_000_000
+
+
+def test_sync_progress_does_not_rewind(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    ahead = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 900, "duration": 1200}})
+    AbsImporter(ahead, server).sync_progress()
+
+    behind = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 100, "duration": 1200}})
+    updated = AbsImporter(behind, server).sync_progress()
+
+    book = AudiobookshelfBook.get().book
+    tracks = _tracks_of(book)
+
+    assert updated == []
+    assert book.position == tracks[1].id
+    assert tracks[1].position == 300 * 1_000_000_000
+
+
+def test_sync_progress_rewinds_when_allowed(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    ahead = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 900, "duration": 1200}})
+    AbsImporter(ahead, server).sync_progress()
+
+    behind = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 100, "duration": 1200}})
+    updated = AbsImporter(behind, server).sync_progress(allow_rewind=True)
+
+    book = AudiobookshelfBook.get().book
+    tracks = _tracks_of(book)
+
+    assert updated == [book.id]
+    assert book.position == tracks[0].id
+    assert tracks[0].position == 100 * 1_000_000_000
+
+
+def test_sync_progress_marks_book_as_finished(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    client = SyncProgressClient(
+        [ITEM], progress={"li_1": {"isFinished": True, "currentTime": 1200, "duration": 1200}}
+    )
+    updated = AbsImporter(client, server).sync_progress()
+
+    book = AudiobookshelfBook.get().book
+
+    assert updated == [book.id]
+    assert book.position == -1
+
+
+def test_sync_progress_keeps_finished_books_finished(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    finished = SyncProgressClient(
+        [ITEM], progress={"li_1": {"isFinished": True, "currentTime": 1200, "duration": 1200}}
+    )
+    AbsImporter(finished, server).sync_progress()
+
+    client = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 900, "duration": 1200}})
+    updated = AbsImporter(client, server).sync_progress()
+
+    assert updated == []
+    assert AudiobookshelfBook.get().book.position == -1
+
+
+def test_sync_progress_ignores_books_without_server_progress(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    client = SyncProgressClient(
+        [ITEM], progress={"li_other": {"currentTime": 900, "duration": 1200}}
+    )
+
+    assert AbsImporter(client, server).sync_progress() == []
+    assert AudiobookshelfBook.get().book.position == 0
+
+
+def test_sync_progress_passes_request_options_to_the_client(server):
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    client = SyncProgressClient([ITEM], progress={"li_1": {"currentTime": 900, "duration": 1200}})
+    AbsImporter(client, server).sync_progress(timeout=1.5, attempts=1)
+
+    assert client.progress_kwargs == {"timeout": 1.5, "attempts": 1}
+
+
+def test_sync_progress_survives_missing_bulk_endpoint(server):
+    class NoProgressClient(SyncProgressClient):
+        def get_progress(self, **kwargs):
+            raise AudiobookshelfError("status 404")
+
+    AbsImporter(SyncProgressClient([ITEM], details={"li_1": ITEM}), server).sync()
+
+    assert AbsImporter(NoProgressClient([ITEM]), server).sync_progress() == []

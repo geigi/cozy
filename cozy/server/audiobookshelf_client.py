@@ -82,8 +82,13 @@ class AudiobookshelfClient:
     def get_item(self, item_id: str) -> dict:
         return self._get_json(ITEM_PATH.format(item_id=item_id), expanded=1, include="progress")
 
-    def get_progress(self) -> dict[str, dict]:
-        data = self._get_json(ME_PROGRESS_BULK_PATH)
+    def get_progress(
+        self, timeout: float = 30, attempts: int = MAX_ATTEMPTS
+    ) -> dict[str, dict]:
+        response = self._request(
+            "GET", ME_PROGRESS_BULK_PATH, params={}, timeout=timeout, attempts=attempts
+        )
+        data = response.json()
         entries = data.get("mediaProgress") or data.get("libraryItemsInProgress") or []
 
         progress = {}
@@ -133,7 +138,9 @@ class AudiobookshelfClient:
         except ValueError:
             return None
 
-    def _request(self, method: str, path: str, **kwargs) -> requests.Response:
+    def _request(
+        self, method: str, path: str, attempts: int = MAX_ATTEMPTS, **kwargs
+    ) -> requests.Response:
         kwargs.setdefault("timeout", 30)
 
         headers = kwargs.pop("headers", {})
@@ -144,11 +151,11 @@ class AudiobookshelfClient:
         url = self.base_url + path
         response = None
 
-        for attempt in range(1, MAX_ATTEMPTS + 1):
+        for attempt in range(1, attempts + 1):
             try:
                 response = self._session.request(method, url, **kwargs)
             except requests.RequestException as e:
-                if attempt == MAX_ATTEMPTS:
+                if attempt == attempts:
                     raise AudiobookshelfError(
                         f"{method} {url}: request failed after {attempt} attempts: {e}"
                     ) from e
@@ -156,7 +163,7 @@ class AudiobookshelfClient:
                 self._wait_before_retry(method, url, attempt, str(e))
                 continue
 
-            if response.status_code not in RETRY_STATUS_CODES or attempt == MAX_ATTEMPTS:
+            if response.status_code not in RETRY_STATUS_CODES or attempt == attempts:
                 break
 
             log.warning(
@@ -165,7 +172,7 @@ class AudiobookshelfClient:
                 url,
                 response.status_code,
                 attempt,
-                MAX_ATTEMPTS,
+                attempts,
             )
             self._wait_before_retry(method, url, attempt, response.headers.get("Retry-After"))
 

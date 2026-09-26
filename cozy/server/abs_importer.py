@@ -22,6 +22,44 @@ UNKNOWN = "Unknown"
 PAUSE_BETWEEN_ITEMS = 0.5
 
 
+def _set_book_position(db_book: Book, position: int) -> bool:
+    if db_book.position == position:
+        return False
+
+    db_book.position = position
+    db_book.save(only=[Book.position])
+    return True
+
+
+def _track_start_offsets(db_book: Book) -> dict[int, int]:
+    query = (
+        TrackToFile.select(TrackToFile.track, TrackToFile.start_at)
+        .join(Track)
+        .where(Track.book == db_book)
+    )
+
+    return {row.track_id: row.start_at for row in query}
+
+
+def _local_progress_in_ns(db_book: Book, tracks: list, start_offsets: dict[int, int]) -> int:
+    if db_book.position == 0:
+        return 0
+
+    if db_book.position == -1:
+        return sum(int(float(track.length) * NANOSECONDS_PER_SECOND) for track in tracks)
+
+    completed_ns = 0
+
+    for track in tracks:
+        if track.id == db_book.position:
+            relative = int(track.position or 0) - start_offsets.get(track.id, 0)
+            return completed_ns + max(relative, 0)
+
+        completed_ns += int(float(track.length) * NANOSECONDS_PER_SECOND)
+
+    return completed_ns
+
+
 def _parse_series(
     media: dict, metadata: dict
 ) -> tuple[list[tuple[str, Optional[float]]], Optional[float]]:
@@ -280,14 +318,41 @@ class AbsImporter:
 
         return files_changed, removed_cached_files
 
-    def _get_progress_map(self) -> dict:
+    def _get_progress_map(self, **kwargs) -> dict:
         try:
-            return self._client.get_progress()
+            return self._client.get_progress(**kwargs)
         except (AttributeError, AudiobookshelfError, requests.RequestException) as e:
             log.warning("Could not read playback progress from the server: %s", e)
             return {}
 
-    @staticmethod
+    def sync_progress(self, allow_rewind: bool = False, **kwargs) -> list[int]:
+        progress_map = self._get_progress_map(**kwargs)
+
+        if not progress_map:
+            return []
+
+        updated_book_ids = []
+        mappings = AudiobookshelfBook.select().where(AudiobookshelfBook.server == self._server.id)
+
+        for mapping in mappings:
+            progress = progress_map.get(mapping.library_item_id)
+
+            if not progress:
+                continue
+
+            try:
+                db_book = mapping.book
+            except DoesNotExist:
+                continue
+
+            if self._apply_progress_to_book(db_book, progress, allow_rewind=allow_rewind):
+                updated_book_ids.append(db_book.id)
+
+        if updated_book_ids:
+            log.info("Synced the playback position of %d books", len(updated_book_ids))
+
+        return updated_book_ids
+
     @staticmethod
     def _file_paths_for_book(book: Book) -> set[str]:
         query = File.select(File.path).join(TrackToFile).join(Track).where(Track.book == book)
@@ -359,49 +424,51 @@ class AbsImporter:
         self._apply_progress_to_book(db_book, progress)
 
     @staticmethod
-    def _apply_progress_to_book(db_book: Book, progress: Optional[dict]) -> None:
+    def _apply_progress_to_book(
+        db_book: Book, progress: Optional[dict], allow_rewind: bool = True
+    ) -> bool:
         if not progress:
-            return
+            return False
 
         if progress.get("isFinished"):
-            db_book.position = -1
-            db_book.save(only=[Book.position])
-            return
+            return _set_book_position(db_book, -1)
 
         current_time_ns = int(float(progress.get("currentTime") or 0) * NANOSECONDS_PER_SECOND)
         if current_time_ns <= 0:
-            return
+            return False
 
         duration_ns = int(
             float(progress.get("duration") or 0) * NANOSECONDS_PER_SECOND
         )
         if duration_ns and current_time_ns >= duration_ns - NANOSECONDS_PER_SECOND:
-            db_book.position = -1
-            db_book.save(only=[Book.position])
-            return
+            return _set_book_position(db_book, -1)
 
         tracks = list(
             Track.select().where(Track.book == db_book).order_by(Track.disk, Track.number)
         )
         if not tracks:
-            return
+            return False
+
+        start_offsets = _track_start_offsets(db_book)
+
+        if not allow_rewind and current_time_ns <= _local_progress_in_ns(
+            db_book, tracks, start_offsets
+        ):
+            return False
 
         completed_ns = 0
         for track in tracks:
-            start_at = TrackToFile.get(TrackToFile.track == track).start_at
+            start_at = start_offsets.get(track.id, 0)
             length_ns = int(float(track.length) * NANOSECONDS_PER_SECOND)
 
             if completed_ns + length_ns > current_time_ns:
                 track.position = start_at + max(current_time_ns - completed_ns, 0)
                 track.save(only=[Track.position])
-                db_book.position = track.id
-                db_book.save(only=[Book.position])
-                return
+                return _set_book_position(db_book, track.id)
 
             completed_ns += length_ns
 
-        db_book.position = -1
-        db_book.save(only=[Book.position])
+        return _set_book_position(db_book, -1)
 
     def _import_audio_track(self, book: Book, audio_track: dict, book_chapters: list[dict]) -> None:
         content_url = audio_track.get("contentUrl", "")

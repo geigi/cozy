@@ -344,3 +344,23 @@ def test_get_progress_handles_empty_payload():
     client = make_client(session)
 
     assert client.get_progress() == {}
+
+
+def test_get_progress_can_use_a_short_timeout_without_retries(no_sleep):
+    session = FakeSession([FakeResponse(503, {}), FakeResponse(200, {"mediaProgress": []})])
+    client = make_client(session)
+
+    with pytest.raises(AudiobookshelfError):
+        client.get_progress(timeout=1.5, attempts=1)
+
+    assert len(session.requests) == 1
+    assert session.requests[0][2]["timeout"] == 1.5
+
+
+def test_get_progress_retries_by_default(no_sleep):
+    session = FakeSession([FakeResponse(503, {}), FakeResponse(200, {"mediaProgress": []})])
+    client = make_client(session)
+
+    client.get_progress()
+
+    assert len(session.requests) == 2

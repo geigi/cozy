@@ -5,6 +5,8 @@ from gi.repository import Adw, Gtk
 
 from cozy.ui.widgets.book_card import BookCard
 from cozy.ui.widgets.filter_list_box import FilterListBox
+from cozy.media.player import Player
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.library_view_model import LibraryViewMode, LibraryViewModel
 
 READER_PAGE = "reader"
@@ -20,6 +22,8 @@ BOOKS_PAGE = "books"
 
 class LibraryView:
     _view_model: LibraryViewModel = inject.attr(LibraryViewModel)
+    _player: Player = inject.attr(Player)
+    _abs_view_model: AbsViewModel = inject.attr(AbsViewModel)
 
     def __init__(self, builder: Gtk.Builder):
         self._builder = builder
@@ -183,7 +187,11 @@ class LibraryView:
             self._series_box.select_row_with_content(self._view_model.selected_filter)
 
     def _play_book_clicked(self, _, book):
-        self._view_model.play_book(book)
+        if self._player.playing:
+            self._view_model.play_book(book)
+            return
+
+        self._abs_view_model.sync_progress_then(lambda: self._view_model.play_book(book))
 
     def _open_book_overview_clicked(self, _, book):
         self._view_model.open_book_detail(book)

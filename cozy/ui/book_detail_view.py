@@ -7,11 +7,13 @@ import inject
 from gi.repository import Adw, Gio, GLib, GObject, Gtk
 
 from cozy.control.artwork_cache import ArtworkCache
+from cozy.media.player import Player
 from cozy.model.book import Book
 from cozy.model.chapter import Chapter
 from cozy.report import reporter
 from cozy.ui.chapter_element import ChapterElement
 from cozy.ui.toaster import ToastNotifier
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.book_detail_view_model import BookDetailViewModel
 
 log = logging.getLogger(__name__)
@@ -79,6 +81,8 @@ class BookDetailView(Adw.NavigationPage):
     book_title = GObject.Property(type=str)
 
     _view_model: BookDetailViewModel = inject.attr(BookDetailViewModel)
+    _player: Player = inject.attr(Player)
+    _abs_view_model: AbsViewModel = inject.attr(AbsViewModel)
     _artwork_cache: ArtworkCache = inject.attr(ArtworkCache)
     _toaster: ToastNotifier = inject.attr(ToastNotifier)
 
@@ -408,4 +412,8 @@ class BookDetailView(Adw.NavigationPage):
         self._view_model.play_chapter(chapter)
 
     def _play_book_clicked(self, _):
-        self._view_model.play_book()
+        if self._player.playing:
+            self._view_model.play_book()
+            return
+
+        self._abs_view_model.sync_progress_then(self._view_model.play_book)

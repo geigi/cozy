@@ -23,6 +23,7 @@ from cozy.ui.library_view import LibraryView
 from cozy.ui.preferences_window import PreferencesWindow
 from cozy.ui.widgets.storages import ask_storage_location
 from cozy.ui.widgets.welcome_dialog import WelcomeDialog
+from cozy.view_model.abs_view_model import AbsViewModel
 from cozy.view_model.library_view_model import LibraryViewModel
 from cozy.view_model.playback_control_view_model import PlaybackControlViewModel
 from cozy.view_model.playback_speed_view_model import PlaybackSpeedViewModel
@@ -44,6 +45,7 @@ class CozyUI(EventSender, metaclass=Singleton):
     _storages_view_model: StoragesViewModel = inject.attr(StoragesViewModel)
     _playback_control_view_model: PlaybackControlViewModel = inject.attr(PlaybackControlViewModel)
     _playback_speed_view_model: PlaybackSpeedViewModel = inject.attr(PlaybackSpeedViewModel)
+    _abs_view_model: AbsViewModel = inject.attr(AbsViewModel)
 
     _library_view: LibraryView
 
@@ -63,6 +65,7 @@ class CozyUI(EventSender, metaclass=Singleton):
 
         self.auto_import()
         self.check_for_tracks()
+        GLib.idle_add(self._abs_view_model.sync_progress)
 
     def startup(self):
         self.window_builder = Gtk.Builder.new_from_resource(

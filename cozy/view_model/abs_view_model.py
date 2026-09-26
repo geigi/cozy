@@ -1,6 +1,6 @@
 import logging
 from threading import Thread
-from typing import Optional
+from typing import Callable, Optional
 
 import inject
 import requests
@@ -11,6 +11,7 @@ from cozy.architecture.observable import Observable
 from cozy.control import secrets
 from cozy.control.offline_cache import OfflineCache
 from cozy.db.abs_server import AudiobookshelfBook, AudiobookshelfServer
+from cozy.media.player import Player
 from cozy.model.library import Library
 from cozy.server.abs_importer import AbsImporter
 from cozy.server.audiobookshelf_client import AudiobookshelfClient, AudiobookshelfError
@@ -18,15 +19,21 @@ from cozy.view_model.library_view_model import LibraryViewModel
 
 log = logging.getLogger("abs_view_model")
 
+PLAY_CHECK_TIMEOUT = 1.5
+
 
 class AbsViewModel(Observable, EventSender):
     _library: Library = inject.attr(Library)
     _library_view_model: LibraryViewModel = inject.attr(LibraryViewModel)
     _offline_cache: OfflineCache = inject.attr(OfflineCache)
+    _player: Player = inject.attr(Player)
 
     def __init__(self) -> None:
         super().__init__()
         super(Observable, self).__init__()
+
+        self._progress_sync_running = False
+        self._play_check_running = False
 
     @property
     def servers(self) -> list[AudiobookshelfServer]:
@@ -97,6 +104,67 @@ class AbsViewModel(Observable, EventSender):
         self._apply_offline_cache_changes(result)
         self.emit_event_main_thread("sync-finished", (server, result, force))
         GLib.idle_add(self._library_view_model.refresh_books)
+
+    def sync_progress(self) -> None:
+        if self._progress_sync_running or not self.servers:
+            return
+
+        self._progress_sync_running = True
+        Thread(target=self._sync_progress_background, name="AbsProgressThread").start()
+
+    def sync_progress_then(self, callback: Callable[[], None]) -> None:
+        if not self.servers or self._play_check_running:
+            callback()
+            return
+
+        self._play_check_running = True
+        Thread(
+            target=self._sync_progress_before_playback,
+            args=(callback,),
+            name="AbsPlayCheckThread",
+            daemon=True,
+        ).start()
+
+    def _sync_progress_before_playback(self, callback: Callable[[], None]) -> None:
+        updated_book_ids = self._fetch_progress(timeout=PLAY_CHECK_TIMEOUT, attempts=1)
+        GLib.idle_add(self._start_playback, callback, updated_book_ids)
+
+    def _sync_progress_background(self) -> None:
+        updated_book_ids = self._fetch_progress()
+        GLib.idle_add(self._apply_progress_sync, updated_book_ids)
+
+    def _fetch_progress(self, **kwargs) -> list[int]:
+        updated_book_ids: list[int] = []
+
+        for server in self.servers:
+            token = secrets.get_server_token(server.id)
+            client = AudiobookshelfClient(server.url, token=token)
+
+            try:
+                updated_book_ids.extend(AbsImporter(client, server).sync_progress(**kwargs))
+            except (AudiobookshelfError, requests.RequestException) as e:
+                log.warning("Could not read the playback progress from %s: %s", server.url, e)
+
+        return updated_book_ids
+
+    def _start_playback(self, callback: Callable[[], None], updated_book_ids: list[int]) -> bool:
+        self._play_check_running = False
+        self._apply_progress_changes(updated_book_ids)
+        callback()
+        return False
+
+    def _apply_progress_sync(self, updated_book_ids: list[int]) -> bool:
+        self._progress_sync_running = False
+        self._apply_progress_changes(updated_book_ids)
+        return False
+
+    def _apply_progress_changes(self, updated_book_ids: list[int]) -> None:
+        if not updated_book_ids:
+            return
+
+        log.info("Updated the playback position of %d books", len(updated_book_ids))
+        self._library_view_model.refresh_books()
+        self._player.refresh_book_position()
 
     def _apply_offline_cache_changes(self, result) -> None:
         self._offline_cache.forget_cached_files(result.removed_cached_files)

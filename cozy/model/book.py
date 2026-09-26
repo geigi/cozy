@@ -414,6 +414,12 @@ class Book(Observable, EventSender):
 
         return self._chapters
 
+    def refresh_from_db(self) -> None:
+        self._db_object = BookModel.get_by_id(self.id)
+        self._chapters = None
+        self._notify("position")
+        self._notify("current_chapter")
+
     @property
     def current_chapter(self):
         if self.position == -1:
