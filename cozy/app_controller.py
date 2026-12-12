@@ -21,6 +21,7 @@ from cozy.ui.library_view import LibraryView
 from cozy.ui.main_view import CozyUI
 from cozy.ui.media_controller import MediaController
 from cozy.ui.search_view import SearchView
+from cozy.ui.subtitle_view import SubtitleView
 from cozy.ui.toaster import ToastNotifier
 from cozy.view_model.app_view_model import AppViewModel
 from cozy.view_model.book_detail_view_model import BookDetailViewModel
@@ -32,6 +33,7 @@ from cozy.view_model.search_view_model import SearchViewModel
 from cozy.view_model.settings_view_model import SettingsViewModel
 from cozy.view_model.sleep_timer_view_model import SleepTimerViewModel
 from cozy.view_model.storages_view_model import StoragesViewModel
+from cozy.view_model.subtitle_view_model import SubtitleViewModel
 
 
 class AppController(metaclass=Singleton):
@@ -48,6 +50,8 @@ class AppController(metaclass=Singleton):
         self.app_view: AppView = AppView(main_window_builder)
         self.headerbar: Headerbar = Headerbar(main_window_builder)
         self.media_controller: MediaController = MediaController(main_window_builder)
+        self.subtitle_view_model = inject.instance(SubtitleViewModel)
+        self.subtitle_view: SubtitleView = SubtitleView(main_window_builder)
         self.search_view: SearchView = SearchView(main_window_builder, self.headerbar)
 
         self.library_view_model = inject.instance(LibraryViewModel)
@@ -98,6 +102,7 @@ class AppController(metaclass=Singleton):
         binder.bind_to_constructor(AppViewModel, lambda: AppViewModel())
         binder.bind_to_constructor(SettingsViewModel, lambda: SettingsViewModel())
         binder.bind_to_constructor(StoragesViewModel, lambda: StoragesViewModel())
+        binder.bind_to_constructor(SubtitleViewModel, lambda: SubtitleViewModel())
 
     def open_author(self, author: str):
         self.library_view_model.library_view_mode = LibraryViewMode.AUTHOR

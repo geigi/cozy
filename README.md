@@ -26,6 +26,7 @@ Head over to [Matrix](https://matrix.to/#/#cozy:gnome.org) to join the conversat
 - Add **multiple storage locations**
 - **Drag & Drop** to import new audio books
 - Listen to your DRM free **mp3, m4b, m4a (aac, ALAC, …), flac, ogg and wav** audio books
+- **Subtitles** from `.srt` files, with automatic language selection
 - MPRIS integration (**Media keys** & playback info for desktop environment)
 
 # Installation 
@@ -53,6 +54,31 @@ Alternatively, there are third party packages available in distros' repositories
 | Nix | <center><a href="https://github.com/NixOS/nixpkgs/blob/master/pkgs/by-name/co/cozy/package.nix">cozy</a> |
 
 </details>
+
+# Subtitles
+
+Cozy can display subtitles from SubRip (`.srt`) files while an audiobook is playing.
+
+Place the subtitle file next to the audio file and use the same basename:
+
+```
+My Audiobook/
+├── chapter-01.mp3
+├── chapter-01.srt
+├── chapter-02.mp3
+└── chapter-02.srt
+```
+
+Language variants are supported as well. Cozy picks the variant matching your system language first:
+
+```
+chapter-01.en.srt
+chapter-01.de.srt
+```
+
+A `subtitles` or `subs` subdirectory next to the audio files is searched too. The file can also be named after the complete audio filename, for example `chapter-01.mp3.srt`.
+
+Subtitle timestamps are interpreted relative to the audio file. Toggle subtitles with the subtitle button in the player bar, the **Ctrl+Shift+S** shortcut, or the switch in **Preferences → Playback**.
 
 # Development
 See [DEVELOPMENT.md](DEVELOPMENT.md) for detailed instructions about developing Cozy in GNOME Builder, Fedora and Ubuntu

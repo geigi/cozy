@@ -10,6 +10,7 @@ from cozy.ui.widgets.seek_bar import SeekBar
 from cozy.ui.widgets.sleep_timer import SleepTimer
 from cozy.view_model.playback_control_view_model import PlaybackControlViewModel
 from cozy.view_model.playback_speed_view_model import PlaybackSpeedViewModel
+from cozy.view_model.subtitle_view_model import SubtitleViewModel
 
 log = logging.getLogger("MediaController")
 
@@ -32,6 +33,7 @@ class MediaController(Adw.BreakpointBin):
     subtitle_label: Gtk.Label = Gtk.Template.Child()
 
     playback_speed_button: Gtk.MenuButton = Gtk.Template.Child()
+    subtitles_button: Gtk.ToggleButton = Gtk.Template.Child()
     timer_button: Gtk.MenuButton = Gtk.Template.Child()
 
     timer_image: Gtk.Image = Gtk.Template.Child()
@@ -60,6 +62,7 @@ class MediaController(Adw.BreakpointBin):
 
         self._playback_control_view_model = inject.instance(PlaybackControlViewModel)
         self._playback_speed_view_model = inject.instance(PlaybackSpeedViewModel)
+        self._subtitle_view_model = inject.instance(SubtitleViewModel)
         self._artwork_cache: ArtworkCache = inject.instance(ArtworkCache)
         self._connect_view_model()
         self._connect_widgets()
@@ -69,6 +72,8 @@ class MediaController(Adw.BreakpointBin):
         self._on_length_changed()
         self._on_position_changed()
         self._on_volume_changed()
+        self._on_subtitles_enabled_changed()
+        self._on_subtitles_available_changed()
         self._setup_shortcuts()
 
     def _connect_view_model(self):
@@ -78,11 +83,14 @@ class MediaController(Adw.BreakpointBin):
         self._playback_control_view_model.bind_to("position", self._on_position_changed)
         self._playback_control_view_model.bind_to("lock_ui", self._on_lock_ui_changed)
         self._playback_control_view_model.bind_to("volume", self._on_volume_changed)
+        self._subtitle_view_model.bind_to("enabled", self._on_subtitles_enabled_changed)
+        self._subtitle_view_model.bind_to("available", self._on_subtitles_available_changed)
 
     def _connect_widgets(self):
         self.play_button.connect("clicked", self._play_clicked)
         self.volume_button.connect("value-changed", self._on_volume_button_changed)
         self.seek_bar.connect("position-changed", self._on_seek_bar_position_changed)
+        self.subtitles_button.connect("toggled", self._on_subtitles_toggled)
 
         self.prev_button.connect("clicked", self._rewind_clicked)
         self.next_button.connect("clicked", self._forward_clicked)
@@ -119,6 +127,8 @@ class MediaController(Adw.BreakpointBin):
 
         main_window.create_action("prev_chapter", self._prev_chapter, ["Page_Down", "<primary>Left"])
         main_window.create_action("next_chapter", self._next_chapter, ["Page_Up", "<primary>Right"])
+
+        main_window.create_action("toggle_subtitles", self._toggle_subtitles, ["<primary><shift>s"])
 
     def _on_book_changed(self) -> None:
         book = self._playback_control_view_model.book
@@ -161,6 +171,29 @@ class MediaController(Adw.BreakpointBin):
 
     def _on_volume_changed(self):
         self.volume_button.set_value(self._playback_control_view_model.volume)
+
+    def _on_subtitles_enabled_changed(self):
+        enabled = self._subtitle_view_model.enabled
+
+        if self.subtitles_button.get_active() == enabled:
+            return
+
+        self.subtitles_button.handler_block_by_func(self._on_subtitles_toggled)
+        self.subtitles_button.set_active(enabled)
+        self.subtitles_button.handler_unblock_by_func(self._on_subtitles_toggled)
+
+    def _on_subtitles_available_changed(self):
+        available = self._subtitle_view_model.available
+        self.subtitles_button.set_sensitive(available)
+        self.subtitles_button.set_tooltip_text(
+            _("Subtitles") if available else _("No subtitles found")
+        )
+
+    def _on_subtitles_toggled(self, button: Gtk.ToggleButton):
+        self._subtitle_view_model.enabled = button.get_active()
+
+    def _toggle_subtitles(self, *_):
+        self._subtitle_view_model.enabled = not self._subtitle_view_model.enabled
 
     def _volume_up(self, *_):
         self._playback_control_view_model.volume_up()

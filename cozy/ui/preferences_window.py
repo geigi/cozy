@@ -19,6 +19,7 @@ class PreferencesWindow(Adw.PreferencesDialog):
     swap_author_reader_switch: Adw.SwitchRow = Gtk.Template.Child()
     replay_switch: Adw.SwitchRow = Gtk.Template.Child()
     artwork_prefer_external_switch: Adw.SwitchRow = Gtk.Template.Child()
+    subtitles_switch: Adw.SwitchRow = Gtk.Template.Child()
 
     rewind_duration_adjustment: Gtk.Adjustment = Gtk.Template.Child()
     forward_duration_adjustment: Gtk.Adjustment = Gtk.Template.Child()
@@ -45,6 +46,7 @@ class PreferencesWindow(Adw.PreferencesDialog):
         bind_settings("rewind-duration", self.rewind_duration_adjustment, "value")
         bind_settings("forward-duration", self.forward_duration_adjustment, "value")
         bind_settings("prefer-external-cover", self.artwork_prefer_external_switch, "active")
+        bind_settings("show-subtitles", self.subtitles_switch, "active")
 
     def _on_lock_ui_changed(self) -> None:
         self.storage_locations_view.set_sensitive(not self._view_model.lock_ui)

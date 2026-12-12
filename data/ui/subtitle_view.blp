@@ -1,0 +1,32 @@
+using Gtk 4.0;
+
+template $SubtitleView: Revealer {
+  transition-type: crossfade;
+  reveal-child: false;
+  hexpand: true;
+
+  child: Box {
+    orientation: vertical;
+    halign: center;
+    margin-start: 18;
+    margin-end: 18;
+    margin-top: 6;
+    margin-bottom: 6;
+
+    Label subtitle_label {
+      wrap: true;
+      justify: center;
+      xalign: 0.5;
+      lines: 3;
+      max-width-chars: 90;
+
+      styles [
+        "subtitle_label",
+      ]
+
+      accessibility {
+        label: _("Subtitles");
+      }
+    }
+  };
+}
