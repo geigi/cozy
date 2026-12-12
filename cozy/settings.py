@@ -27,6 +27,14 @@ class ApplicationSettings(EventSender):
         self._settings.set_boolean("hide-offline", new_value)
 
     @property
+    def show_subtitles(self) -> bool:
+        return self._settings.get_boolean("show-subtitles")
+
+    @show_subtitles.setter
+    def show_subtitles(self, new_value: bool):
+        self._settings.set_boolean("show-subtitles", new_value)
+
+    @property
     def swap_author_reader(self) -> bool:
         return self._settings.get_boolean("swap-author-reader")
 

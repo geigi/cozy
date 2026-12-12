@@ -78,6 +78,16 @@
   opacity: 1;
 }
 
+.subtitle_label {
+  background-color: alpha(@window_bg_color, 0.9);
+  color: @window_fg_color;
+  border-radius: 9px;
+  padding: 5px 14px;
+  font-size: 16px;
+  font-weight: 600;
+  box-shadow: 0 1px 4px alpha(black, 0.3);
+}
+
 row.spin.sleep-timer spinbutton text {
   opacity: 0;
 }

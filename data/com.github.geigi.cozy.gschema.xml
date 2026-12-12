@@ -66,6 +66,11 @@
       <summary>Hide currently unavailable books in the library.</summary>
       <description></description>
     </key>
+    <key type="b" name="show-subtitles">
+      <default>true</default>
+      <summary>Show subtitles from .srt files when available.</summary>
+      <description></description>
+    </key>
     <key type="i" name="report-level">
       <default>2</default>
       <summary>Level of error report details.</summary>
