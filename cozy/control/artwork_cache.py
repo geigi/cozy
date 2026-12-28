@@ -117,19 +117,25 @@ class ArtworkCache:
 
         return None
 
+    @staticmethod
+    def _open_cover(source) -> Image.Image:
+        # Pillow may only detect a truncated image when decoding it for the thumbnail.
+        with Image.open(source) as image:
+            image.load()
+            return image
+
     def _load_texture_from_db(self, book):
         if not book or not book.cover:
             return None
 
         try:
-            texture = Image.open(io.BytesIO(book.cover))
+            return self._open_cover(io.BytesIO(book.cover))
         except Exception as e:
             reporter.warning("artwork_cache", "Could not get book cover from db.")
             log.warning("Could not get cover for book %r: %s", book.name, e)
-        else:
-            return texture
+        return None
 
-    def _load_texture_from_file(self, book) -> Gdk.Texture | None:
+    def _load_texture_from_file(self, book) -> Image.Image | None:
         directory = Path(book.chapters[0].file).absolute().parent
         cover_extensions = {".jpg", ".jpeg", ".png", ".gif"}
 
@@ -138,12 +144,9 @@ class ArtworkCache:
                 continue
 
             try:
-                texture = Image.open(str(path))
+                return self._open_cover(path)
             except Exception as e:
-                log.debug(e)
-
-            if texture:
-                return texture
+                log.debug("Could not load cover %s: %s", path, e)
 
         return None
 
